@@ -1,93 +1,97 @@
-# unit-skeptic (internally: adversary)
+# unit-skeptic (internally adversary)
 
-**The test suite's adversary.** unit-skeptic measures how well a test suite
-actually catches faults, not how many tests are green.
+The test suite's adversary. `unit-skeptic` measures how well a Python test suite catches real faults, not how many green tests it prints.
 
-> **Status: rough but promising.** Under active development. It works
-> end-to-end on its own codebase and a small guinea-pig subject, but expect
-> rough edges, API churn, and missing polish. Feedback and issues welcome.
->
-> **How it's being built.** So far development has been driven by an AI coding
-> agent (DeepSeek v4) working with the author entirely over Telegram — a live
-> test of the very idea this tool probes: an agent builds and tests its own
-> software through a constrained, adversarial relationship with the code.
+## Why it exists
 
-## What it is
+AI coding tools often ship suites boasting hundreds of passing tests. A green count means little if bugs slip through untouched. `unit-skeptic` injects one fault at a time into a clean codebase inside an isolated scratch copy, runs `pytest`, and reports three concrete outputs.
 
-AI (and hasty human) development loves to ship "1235 tests green", but a green
-count is theatre if the suite catches few *real* regressions. unit-skeptic
-injects one realistic fault at a time into a clean, green codebase, runs the
-suite, and reports:
+- Score, the fraction of valid injected faults the suite caught (`caught / (caught + escapes)`)
+- Escaping faults in `survivors.json`, your suite's exact blind spots
+- Bad tests in `dead-tests.json`, tests that catch zero faults along with mechanical reasons
 
-- a **score** = fraction of injected faults the tests caught;
-- a **machine-readable list of surviving faults** = the suite's actual blind spots;
-- which tests never kill any fault (**dead tests**).
+The original repository is never modified.
 
-A suite that scores 23% catches 23% of realistic faults, regardless of how many
-green tests it has.
+## Run the 15-second demo
 
-## It eats its own dog food
-
-We ran unit-skeptic against **its own test suite**: the mutation target was
-`andy.py` (the LLM fault generator), and the subject suite was unit-skeptic's
-own tests. To read the numbers, two things matter:
-
-- The **score is the fraction of injected faults the tests caught**:
-  `killed / (killed + survived)`. "Killed" means at least one test failed with
-  that fault in; "survived" means every test still passed.
-- The tool can generate faults two ways, and they are not equally demanding:
-  - the **deterministic corpus** makes simple mechanical edits, flipping one
-    operator or boolean at a time (e.g. `==` into `!=`, `and` into `or`);
-  - the **live LLM corpus** ("Andy") asks a model to replace each code region
-    with the kind of subtle, realistic change a developer might actually make,
-    which tends to produce faults that are harder for a test suite to notice.
-- The two corpora also differ in *how many* faults they inject, so the absolute
-  scores are not directly comparable. The point is not one number vs the other;
-  it is what the richer, more realistic corpus reveals about blind spots.
-
-| corpus | valid faults injected | tests caught | score |
-|--------|----------------------|--------------|-------|
-| deterministic (simple operator flips) | 13 | 12 | 0.92 |
-| live LLM (realistic code edits) | 78 | 41 | 0.53 |
-
-Under the richer LLM corpus, **37 of 78** injected faults survived, meaning no
-test failed while that fault was present. Two of the clearest blind spots:
-
-- Flipping the transport's `"POST"` to `"GET"` **survived**. The tests check
-  that "the API key stays in the header", but never assert the HTTP method,
-  encoding, timeout, or endpoint, so any of those could change and break a live
-  call without tripping a test.
-- An `and` → `or` regression in the reply parser's dedupe/fenced-fallback path
-  **survived**; duplicates, empty strings, and the snippet matching the
-  original all leak through uncaught.
-
-In plain terms: a suite showing 88 green tests still only caught about half of
-the realistic faults we injected into its own code. That is the gap unit-skeptic
-exists to surface, and it did exactly that to itself.
-
-## Quick start
-
-The package lives in `adversary/`:
+Clone the repo and run the included demo against `guineapig`, a small pricing package with 29 boundary tests and 4 intentionally useless tests. Requires Python 3.12+ and `pytest`.
 
 ```bash
-cd adversary
-python -m adversary.cli score --subject /path/to/subject
+git clone git@github.com:dustinandrews/unit-skeptic.git
+cd unit-skeptic
+./demo.sh
 ```
 
-Subcommands: `score` | `equiv` | `deadtests`, each takes `--subject <dir>`.
-For the live LLM fault corpus, `--mutator llm` uses an OpenRouter key (see
-`adversary/.env.example`; the key travels only in the Authorization header and
-`.env` is gitignored). Existing setup is Python 3.11+, stdlib-only.
+`./demo.sh` scores `guineapig` with the deterministic mutator and runs `deadtests` to flag the 4 weak tests in `guineapig/tests/test_weak.py`.
 
-## Layout
+## Install and CLI usage
 
-- `adversary/`, the tool: CLI + mutators + runner, its own full test suite (88).
-- `guineapig/`, a deliberately weak subject with known "test theatre".
-- `research/`, spike/prototype notes.
-- `specs/`, sprint specs and review history (how the frontier was built).
+Install the package locally in editable mode.
 
-## Full docs
+```bash
+python3 -m pip install -e ./adversary
+```
 
-See [adversary/README.md](adversary/README.md) for subcommand reference, the
-mutation/adapter design, survivor JEV triage, dead-test semantics, and verdict
-taxonomy.
+Core subcommands.
+
+1. Score a Python project
+
+```bash
+adversary score --subject /path/to/repo --src-rel src --tests-rel tests
+```
+
+Useful flags include `--python /path/to/venv/bin/python` for external virtualenvs, `--module pkg/mod.py` to score one file, `--max-workers 4` for parallel runs, `--out path.json`, and `--mutator llm --model openrouter/auto` when `OPENROUTER_API_KEY` is set.
+
+2. Flag tests that catch nothing
+
+```bash
+adversary deadtests --subject /path/to/repo --src-rel src --tests-rel tests
+```
+
+3. Triage escaped faults for equivalence
+
+```bash
+adversary equiv --subject /path/to/repo --survivors survivors.json [--offline]
+```
+
+## Dogfood results on unit-skeptic itself
+
+We ran `adversary` against its own `andy.py` module before and after hardening the suite.
+
+| Corpus | Valid faults | Caught | Score |
+| --- | --- | --- | --- |
+| Deterministic before hardening | 13 | 12 | 0.923 |
+| Live LLM ("Andy") before hardening | 78 | 41 | 0.526 |
+| Deterministic after S6 and S8 test fixes | 14 | 14 | 1.000 |
+
+## Reusable agent skill
+
+This repository ships a reusable coding-agent skill at `.agents/skills/adversary-review/`. It combines three checks into one repeatable review.
+
+- Mechanical preflight via `scripts/preflight_audit.py` (`TECH_STACK.md`, `.env` and secret hygiene, baseline test status)
+- Software engineering audit against `references/constitution-checklist.md`
+- Conversational test-plan intake (`references/test-plan-intake.md`) paired with `adversary score` and `adversary deadtests`
+
+Install into another project or your global skills directory by copying the folder.
+
+```bash
+cp -r .agents/skills/adversary-review /path/to/your-repo/.agents/skills/
+# or install globally
+cp -r .agents/skills/adversary-review ~/.agents/skills/
+```
+
+## Paid code and test review for owners
+
+> "I paid someone to vibe code me a ... and I have no idea if it's any good."
+
+If you are a non-technical owner or founder sitting on an AI-built or contractor-built app and want an honest, plain-English audit of code quality, hidden risk, and test reliability, email `dustin@madeforowners.com`.
+
+## Repository layout
+
+- `adversary/`, the `adversary` CLI package and test suite
+- `guineapig/`, sample subject with known weak tests for demos and integration tests
+- `.agents/skills/adversary-review/`, reusable agent skill (`SKILL.md`, checklists, templates, audit script)
+- `specs/`, sprint specs and review history
+- `research/`, early prototypes and spikes
+
+Full CLI and internals documentation lives in [adversary/README.md](adversary/README.md).

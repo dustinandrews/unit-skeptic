@@ -127,3 +127,10 @@ Sprint 10 candidates (parked, none active):
 - `.env`-loader survivor (S6: `key and ... not in os.environ` `and`→`or`)
   — **DONE sprint 8**: export-wins test-side guard landed; deterministic
   self-score 1.000 (14 caught / 0 escapes); 107 tests green.
+
+### Packaging, Multi-Module Support, and Reusable Skill
+- Multi-module `score` and `deadtests` across all `.py` files under `--src-rel` (with optional `--module` filter and `--out` on `score`).
+- Self-contained `equiv.real_decide` via stdlib `urllib.request` (no hardcoded `triage-engine` path).
+- Reusable agent skill at `.agents/skills/adversary-review/` integrating `constitution.md`, `TestPlanInstructions.md` 1-question-at-a-time intake, and `preflight_audit.py`.
+- Public demo `./demo.sh` against `guineapig/` and `dustin@madeforowners.com` paid review CTA in root `README.md`.
+- Verified with 121 passing tests in `adversary/tests` and 33 passing tests in `guineapig/tests`.
