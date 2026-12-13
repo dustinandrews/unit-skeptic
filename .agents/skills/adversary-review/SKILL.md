@@ -5,7 +5,7 @@ description: Evaluate a target codebase against Dustin's software constitution, 
 
 # Adversary Code and Test Review
 
-Use this skill to judge whether a codebase and its test suite actually catch bugs, meet lean engineering standards, and match the product's real risk level.
+Use this skill to judge whether a codebase and its test suite catch real bugs, meet lean engineering standards, and match the product's real risk level.
 
 ## Phase 1, Mechanical Preflight and Mutation Score
 
