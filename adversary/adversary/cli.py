@@ -14,20 +14,32 @@ from adversary import andy, deadtests, equiv, runner, scorer, sites
 from adversary.mutators import DeterministicMutator
 
 
-def _find_py_module(subject_dir, src_rel="src"):
-    """Return (src_dir, module_rel) for the first .py under <subject>/<src_rel>."""
+def _find_py_modules(subject_dir, src_rel="src"):
+    """Return (src_dir, sorted list of module_rel) under <subject>/<src_rel>."""
     src_dir = os.path.join(subject_dir, src_rel)
-    for root, _dirs, files in os.walk(src_dir):
+    if not os.path.isdir(src_dir):
+        return src_dir, []
+    modules = []
+    for root, dirs, files in os.walk(src_dir):
+        dirs[:] = sorted(d for d in dirs if d not in runner._COPY_SKIP_DIRS and not d.endswith(".egg-info"))
         for f in sorted(files):
             if f.endswith(".py") and not f.startswith("__"):
                 full = os.path.join(root, f)
-                return src_dir, os.path.relpath(full, src_dir)
-    return None, None
+                modules.append(os.path.relpath(full, src_dir))
+    return src_dir, sorted(modules)
+
+
+def _find_py_module(subject_dir, src_rel="src"):
+    """Return (src_dir, module_rel) for the first .py under <subject>/<src_rel>."""
+    src_dir, modules = _find_py_modules(subject_dir, src_rel=src_rel)
+    if not modules:
+        return None, None
+    return src_dir, modules[0]
 
 
 def run_score(subject_dir, mutator="deterministic", model=None, trials=1,
               offline=False, src_rel="src", tests_rel="tests", python=None,
-              max_workers=1):
+              max_workers=1, out_path=None, module=None):
     """Green gate -> enumerate sites -> loop -> print score. Returns exit code.
 
     ``--mutator`` selects the fault generator: ``deterministic`` (default,
@@ -38,14 +50,17 @@ def run_score(subject_dir, mutator="deterministic", model=None, trials=1,
     ``--src-rel``/``--tests-rel``/``--python`` (Sprint 7) relax the rigid
     ``src/``+``tests/``+own-interpreter assumptions for real repos.
     """
-    src_dir, module_rel = _find_py_module(subject_dir, src_rel)
-    if module_rel is None:
+    src_dir, module_rels = _find_py_modules(subject_dir, src_rel)
+    if not module_rels:
         print(f"adversary: no python module under {subject_dir}/{src_rel}",
               file=sys.stderr)
         return 1
-
-    full = os.path.join(src_dir, module_rel)
-    source = open(full).read()
+    if module is not None:
+        if module not in module_rels:
+            print(f"adversary: module '{module}' not found under {subject_dir}/{src_rel}",
+                  file=sys.stderr)
+            return 1
+        module_rels = [module]
 
     # A. green gate
     rc, secs, note = runner.run_oracle(subject_dir, src_dir, tests_rel=tests_rel,
@@ -58,27 +73,41 @@ def run_score(subject_dir, mutator="deterministic", model=None, trials=1,
         return 1
     print(f"A: baseline green in {secs:.2f}s")
 
-    # B/C. enumerate, mutate, run, score
-    site_list = sites.find_sites(source, module=module_rel)
-    print(f"B: {len(site_list)} sites")
-    if mutator == "llm":
-        model_id = model or andy.DEFAULT_MODEL
-        gen = andy.LlmMutator(source, model=model_id, trials=trials,
-                              complete=andy.offline_complete if offline else None)
-    else:
-        mutator, model_id = "deterministic", model or ""
-        gen = DeterministicMutator()
+    # B/C. enumerate, mutate, run, score across all target modules
+    total_sites = 0
+    all_records = []
+    model_id = (model or andy.DEFAULT_MODEL) if mutator == "llm" else (model or "")
+    if mutator != "llm":
+        mutator = "deterministic"
     record_attrs = {"mutator": mutator, "model": model_id}
     if python:
         record_attrs["python"] = os.path.basename(python)
     impl = lambda d, mr, ms: runner.run_mutant(d, mr, ms, src_dir=src_dir,
                                                tests_rel=tests_rel, python=python)
-    records = scorer.run_loop(subject_dir, src_dir, site_list, gen, source,
-                              module_rel=module_rel,
-                              run_mutant_impl=impl,
-                              out_path=os.path.join(os.getcwd(), "survivors.json"),
-                              record_attrs=record_attrs, max_workers=max_workers)
-    verdicts = [r["verdict"] for r in records]
+
+    for module_rel in module_rels:
+        full = os.path.join(src_dir, module_rel)
+        with open(full) as fh:
+            source = fh.read()
+        site_list = sites.find_sites(source, module=module_rel)
+        total_sites += len(site_list)
+        if mutator == "llm":
+            gen = andy.LlmMutator(source, model=model_id, trials=trials,
+                                  complete=andy.offline_complete if offline else None)
+        else:
+            gen = DeterministicMutator()
+        records = scorer.run_loop(subject_dir, src_dir, site_list, gen, source,
+                                  module_rel=module_rel,
+                                  run_mutant_impl=impl,
+                                  out_path=None,
+                                  record_attrs=record_attrs, max_workers=max_workers)
+        all_records.extend(records)
+
+    out_file = out_path or os.path.join(os.getcwd(), "survivors.json")
+    with open(out_file, "w") as fh:
+        json.dump(all_records, fh, indent=2)
+    print(f"B: {total_sites} sites across {len(module_rels)} module(s)")
+    verdicts = [r["verdict"] for r in all_records]
     score = scorer.compute_score(verdicts)
     attribution = f"mutator={mutator}"
     if model_id:
@@ -87,7 +116,7 @@ def run_score(subject_dir, mutator="deterministic", model=None, trials=1,
           f"escapes={verdicts.count('survived')}, "
           f"error={verdicts.count('error')}, timeout={verdicts.count('timeout')})"
           f"  {attribution}")
-    print("escapes (missed bugs) written to survivors.json")
+    print(f"escapes (missed bugs) written to {os.path.basename(out_file)}")
     return 0
 
 
@@ -129,14 +158,14 @@ def run_equiv(subject_dir, survivors_path, out_path=None, confidence_cutoff=None
 
 
 def run_deadtests(subject_dir, out_path=None, src_rel="src", tests_rel="tests",
-                  python=None):
+                  python=None, module=None):
     """Flag tests that never kill a fault (Sprint 5, FR-001/SC-001)."""
     # Loads only by importing the runner-driven pure aggregation inline to
     # avoid a heavy import up-front.
     out_path = out_path or os.path.join(os.getcwd(), "dead-tests.json")
     json_text = deadtests.run_deadtests(subject_dir, out_path=out_path,
                                         src_rel=src_rel, tests_rel=tests_rel,
-                                        python=python)
+                                        python=python, module=module)
     doc = json.loads(json_text)
     print(f"bad tests (catch nothing): {doc['dead']} of {doc['total']}  (corpus={doc['corpus']})")
     print(f"written to {out_path}")
@@ -167,6 +196,10 @@ def main(argv=None):
     ps.add_argument("--max-workers", type=int, default=1,
                     help="run mutant sites across N threads (default 1); speeds up "
                          "large real-repo subjects (suite runs release the GIL)")
+    ps.add_argument("--out", default=None,
+                    help="survivors JSON output path (default ./survivors.json)")
+    ps.add_argument("--module", default=None,
+                    help="optional relative .py path under --src-rel to score alone")
     pe = sub.add_parser("equiv", help="triage escaped bugs by JEV equivalence")
     pe.add_argument("--subject", required=True, help="path to subject repo (read-only)")
     pe.add_argument("--survivors", required=True, help="survivors/escapes JSON (scorer output)")
@@ -186,19 +219,23 @@ def main(argv=None):
                     help="dir (under --subject) holding the test suite (default tests)")
     pd.add_argument("--python", default=None,
                     help="interpreter for pytest subprocesses (default sys.executable)")
+    pd.add_argument("--module", default=None,
+                    help="optional relative .py path under --src-rel to scan alone")
     args = ap.parse_args(argv)
     if args.cmd == "score":
         return run_score(args.subject, mutator=args.mutator, model=args.model,
                          trials=args.trials_per_site, offline=args.offline,
                          src_rel=args.src_rel, tests_rel=args.tests_rel,
-                         python=args.python, max_workers=args.max_workers)
+                         python=args.python, max_workers=args.max_workers,
+                         out_path=args.out, module=args.module)
     if args.cmd == "equiv":
         return run_equiv(args.subject, args.survivors, out_path=args.out,
                          confidence_cutoff=args.confidence_cutoff,
                          offline=args.offline, src_rel=args.src_rel)
     if args.cmd == "deadtests":
         return run_deadtests(args.subject, out_path=args.out, src_rel=args.src_rel,
-                             tests_rel=args.tests_rel, python=args.python)
+                             tests_rel=args.tests_rel, python=args.python,
+                             module=args.module)
     return 1
 
 

@@ -234,3 +234,28 @@ def test_run_deadtests_emits_mechanical_reasons(tmp_path, monkeypatch):
     assert by_id["tests.test_mod.TestStrong::test_weak"]["reason"] == \
         "caught 0 mutants; sibling tests in class caught 3"
     assert all("class" in t and "reason" in t for t in doc["tests"])
+
+
+def test_run_deadtests_scans_all_modules(tmp_path):
+    """Deadtests scans all non-dunder .py modules under --src-rel, not just the first."""
+    subj = tmp_path / "multi"
+    pkg = subj / "src" / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (pkg / "a.py").write_text("def gt_zero(n):\n    return n > 0\n")
+    (pkg / "b.py").write_text("def lt_ten(n):\n    return n < 10\n")
+    tests = subj / "tests"
+    tests.mkdir()
+    (tests / "test_ab.py").write_text(
+        "from pkg.a import gt_zero\n"
+        "from pkg.b import lt_ten\n"
+        "def test_a():\n"
+        "    assert gt_zero(1) and not gt_zero(0)\n"
+        "def test_b():\n"
+        "    assert lt_ten(9) and not lt_ten(10)\n"
+    )
+    out = tmp_path / "dead.json"
+    doc = json.loads(deadtests.run_deadtests(str(subj), out_path=str(out)))
+    by_id = {t["test_id"]: t for t in doc["tests"]}
+    assert by_id["tests.test_ab::test_a"]["status"] == "alive"
+    assert by_id["tests.test_ab::test_b"]["status"] == "alive"

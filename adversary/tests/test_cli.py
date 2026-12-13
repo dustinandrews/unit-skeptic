@@ -172,3 +172,37 @@ def test_run_score_records_python_attr_when_supplied(tmp_path, monkeypatch):
     assert docs, "expected at least one mutant record"
     assert all(r["python"] == "python" for r in docs)  # basename('/gave/venv/python')
     os.remove(survivors)
+
+
+def test_run_score_scores_all_modules_and_supports_out_and_module_filter(tmp_path):
+    """Multi-module subjects score every non-dunder .py under --src-rel unless --module filters."""
+    subj = tmp_path / "multi"
+    pkg = subj / "src" / "pkg"
+    pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text("")
+    (pkg / "a.py").write_text("def gt_zero(n):\n    return n > 0\n")
+    (pkg / "b.py").write_text("def lt_ten(n):\n    return n < 10\n")
+    tests = subj / "tests"
+    tests.mkdir()
+    (tests / "test_ab.py").write_text(
+        "from pkg.a import gt_zero\n"
+        "from pkg.b import lt_ten\n"
+        "def test_both():\n"
+        "    assert gt_zero(1) and not gt_zero(0)\n"
+        "    assert lt_ten(9) and not lt_ten(10)\n"
+    )
+    out_all = tmp_path / "all.json"
+    rc = cli.main(["score", "--subject", str(subj), "--out", str(out_all)])
+    assert rc == 0
+    recs = json.loads(out_all.read_text())
+    paths = {r["path"] for r in recs}
+    assert os.path.join("pkg", "a.py") in paths
+    assert os.path.join("pkg", "b.py") in paths
+
+    out_one = tmp_path / "one.json"
+    rc_one = cli.main(["score", "--subject", str(subj),
+                       "--module", os.path.join("pkg", "b.py"),
+                       "--out", str(out_one)])
+    assert rc_one == 0
+    recs_one = json.loads(out_one.read_text())
+    assert {r["path"] for r in recs_one} == {os.path.join("pkg", "b.py")}

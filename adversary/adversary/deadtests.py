@@ -116,7 +116,7 @@ def to_json(kill_map, out_path=None):
 
 
 def run_deadtests(subject_dir, out_path=None, src_rel="src", tests_rel="tests",
-                  python=None):
+                  python=None, module=None):
     """Walk sites + deterministic mutants, attribute kills per test, emit JSON.
 
     Green-gate -> enumerate sites via DeterministicMutator -> run each distinct
@@ -132,39 +132,41 @@ def run_deadtests(subject_dir, out_path=None, src_rel="src", tests_rel="tests",
     from adversary.mutators import DeterministicMutator
 
     src_dir = os.path.join(subject_dir, src_rel)
-    # Locate the first module under src (same convention as the score CLI).
-    module_rel = None
-    for root, _dirs, files in os.walk(src_dir):
+    module_rels = []
+    for root, dirs, files in os.walk(src_dir):
+        dirs[:] = sorted(d for d in dirs if d not in runner._COPY_SKIP_DIRS and not d.endswith(".egg-info"))
         for f in sorted(files):
             if f.endswith(".py") and not f.startswith("__"):
-                module_rel = os.path.relpath(os.path.join(root, f), src_dir)
-                break
-        if module_rel:
-            break
-    if module_rel is None:
+                module_rels.append(os.path.relpath(os.path.join(root, f), src_dir))
+    module_rels.sort()
+    if module is not None:
+        if module not in module_rels:
+            raise RuntimeError(f"module '{module}' not found under {subject_dir}/{src_rel}")
+        module_rels = [module]
+    if not module_rels:
         raise RuntimeError(f"no python module under {subject_dir}/{src_rel}")
-
-    source = open(os.path.join(src_dir, module_rel)).read()
 
     mutator = DeterministicMutator()
     runs = []
-    for site in sites.find_sites(source, module=module_rel):
-        orig = site["text"]
-        for replacement in mutator.mutate(site):
-            mutated = source[: site["start"]] + replacement + source[site["end"]:]
-            if mutated == source:
-                continue
-            # junit report must be absolute and outside the subject.
-            junit_dir = tempfile.mkdtemp(prefix="adv_junit_")
-            try:
-                junit = os.path.join(junit_dir, "report.xml")
-                result = runner.run_mutant(subject_dir, module_rel, mutated,
-                                           src_dir=src_dir, tests_rel=tests_rel,
-                                           python=python, junit_path=junit)
-            finally:
-                shutil.rmtree(junit_dir, ignore_errors=True)
-            if isinstance(result, tuple):
-                runs.append(result)
+    for module_rel in module_rels:
+        with open(os.path.join(src_dir, module_rel)) as fh:
+            source = fh.read()
+        for site in sites.find_sites(source, module=module_rel):
+            for replacement in mutator.mutate(site):
+                mutated = source[: site["start"]] + replacement + source[site["end"]:]
+                if mutated == source:
+                    continue
+                # junit report must be absolute and outside the subject.
+                junit_dir = tempfile.mkdtemp(prefix="adv_junit_")
+                try:
+                    junit = os.path.join(junit_dir, "report.xml")
+                    result = runner.run_mutant(subject_dir, module_rel, mutated,
+                                               src_dir=src_dir, tests_rel=tests_rel,
+                                               python=python, junit_path=junit)
+                finally:
+                    shutil.rmtree(junit_dir, ignore_errors=True)
+                if isinstance(result, tuple):
+                    runs.append(result)
 
     kill_map = aggregate_kills(runs)
     # Zero-kill tests must appear as dead: they never produced a failing junit,

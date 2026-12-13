@@ -26,10 +26,12 @@ Design notes
   source of truth, overridable by the caller/CLI.
 """
 import ast
+import json
 import os
-import sys
+import urllib.request
 
 DEFAULT_MODEL = "typesafe/jev-1.14"
+DECISIONS_URL = "https://openrouter.ai/api/alpha/decisions"
 
 # Confidence cutoff: below this, a survivor is too uncertain to trust and goes
 # to ``undecided`` (never forced into equivalent/killable). Overridable via CLI.
@@ -161,18 +163,44 @@ def make_payload(context, questions, model=DEFAULT_MODEL):
     return {"model": model, "state": context, "questions": questions}
 
 
-def real_decide(context, questions, model=DEFAULT_MODEL, http_post=None):
-    """Adapter for ``triage-engine/src/jev/client.py`` ``JevClient`` (thin).
+def _default_http_post(url, body, headers):
+    """Stdlib urllib POST returning ``{"json": parsed_dict}``."""
+    data = json.dumps(body).encode("utf-8")
+    req = urllib.request.Request(url, data=data, headers=headers, method="POST")
+    with urllib.request.urlopen(req, timeout=60) as resp:
+        return {"json": json.loads(resp.read().decode("utf-8"))}
 
-    Imported lazily at the adapter boundary so importing ``adversary.equiv``
-    never pulls in triage-engine or touches the network. Key hygiene is
-    inherited from JevClient: the key is read from env/key file and sent only
-    in the Authorization header, never in ``context``/``questions``/the body.
+
+def _normalize_answers(raw):
+    """Normalize JEV ``{answers: {...}}`` response to ``{qname: dict}``."""
+    if not isinstance(raw, dict):
+        return {}
+    answers = raw.get("answers")
+    if not isinstance(answers, dict):
+        return {}
+    return {k: v for k, v in answers.items() if isinstance(v, dict)}
+
+
+def real_decide(context, questions, model=DEFAULT_MODEL, http_post=None):
+    """Self-contained OpenRouter Decisions API caller (stdlib urllib only).
+
+    The API key is read from ``OPENROUTER_API_KEY`` and travels ONLY in the
+    Authorization header, never in ``context``, ``questions``, or the JSON body.
     """
-    sys.path.insert(0, os.path.expanduser("~/projects/triage-engine/src"))
-    from jev.client import JevClient  # boundary import
-    client = JevClient(http_post=http_post, model=model)
-    return client.decide(context, questions, model=model)
+    key = os.environ.get("OPENROUTER_API_KEY")
+    if not key:
+        raise RuntimeError(
+            "OPENROUTER_API_KEY is not set; export it or run with --offline"
+        )
+    post = _default_http_post if http_post is None else http_post
+    body = make_payload(context, questions, model=model)
+    headers = {
+        "Content-Type": "application/json",
+        "Authorization": f"Bearer {key}",
+    }
+    resp = post(DECISIONS_URL, body, headers)
+    raw = resp.get("json") if isinstance(resp, dict) else None
+    return _normalize_answers(raw)
 
 
 # Deterministic offline stand-in for JEV (used by ``adversary equiv --offline``

@@ -242,3 +242,28 @@ def test_request_payload_never_contains_key_literal():
         assert "sk-secret-literal" not in equiv.build_state("x", "a", "b")
     finally:
         os.environ.pop("OPENROUTER_API_KEY", None)
+
+
+def test_real_decide_requires_api_key_when_no_http_post(monkeypatch):
+    """Self-contained real_decide fails loudly without triage-engine when key is absent."""
+    monkeypatch.delenv("OPENROUTER_API_KEY", raising=False)
+    with pytest.raises(RuntimeError, match="OPENROUTER_API_KEY"):
+        equiv.real_decide("ctx", equiv.EQUIV_QUESTION)
+
+
+def test_real_decide_uses_injected_http_post_and_normalizes_answers(monkeypatch):
+    """Self-contained real_decide posts {model, state, questions} with header-only key."""
+    monkeypatch.setenv("OPENROUTER_API_KEY", "sk-or-test-key")
+    captured = {}
+
+    def fake_post(url, body, headers):
+        captured["url"] = url
+        captured["body"] = body
+        captured["headers"] = headers
+        return {"json": {"answers": {"equivalence": {"choice": "different", "confidence": 0.92}}}}
+
+    out = equiv.real_decide("ctx", equiv.EQUIV_QUESTION, http_post=fake_post)
+    assert captured["url"] == equiv.DECISIONS_URL
+    assert captured["headers"]["Authorization"] == "Bearer sk-or-test-key"
+    assert "sk-or-test-key" not in json.dumps(captured["body"])
+    assert out == {"equivalence": {"choice": "different", "confidence": 0.92}}
