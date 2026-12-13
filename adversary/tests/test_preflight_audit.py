@@ -37,6 +37,23 @@ def test_preflight_audit_passes_clean_repo(tmp_path):
     assert report["passed"] is True
 
 
+def test_preflight_audit_allows_gitignored_local_dotenv(tmp_path):
+    mod = _load_module()
+    subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)
+    subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "config", "user.name", "Test"], cwd=tmp_path, check=True)
+    (tmp_path / "TECH_STACK.md").write_text("# Tech Stack\n")
+    (tmp_path / ".gitignore").write_text(".env\n")
+    (tmp_path / ".env").write_text("OPENROUTER_API_KEY=sk-or-v1-" + "c" * 64 + "\n")
+    subprocess.run(["git", "add", "TECH_STACK.md", ".gitignore"], cwd=tmp_path, check=True)
+    subprocess.run(["git", "commit", "-m", "init"], cwd=tmp_path, check=True, capture_output=True)
+
+    report = mod.run_audit(str(tmp_path), run_tests=False)
+    assert report["tracked_env_files"] == []
+    assert report["secret_hits"] == []
+    assert report["passed"] is True
+
+
 def test_preflight_audit_flags_missing_tech_stack_and_secret_leak(tmp_path):
     mod = _load_module()
     subprocess.run(["git", "init"], cwd=tmp_path, check=True, capture_output=True)

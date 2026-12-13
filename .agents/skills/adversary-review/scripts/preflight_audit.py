@@ -54,8 +54,9 @@ def _tracked_env_files(target_dir):
     return hits
 
 
-def _scan_secrets(target_dir):
+def _scan_secrets(target_dir, tracked_env_files):
     hits = []
+    tracked_env_set = set(tracked_env_files)
     for root, dirs, files in os.walk(target_dir):
         dirs[:] = [d for d in dirs if d not in SKIP_DIRS]
         for fname in sorted(files):
@@ -63,6 +64,10 @@ def _scan_secrets(target_dir):
                 continue
             full = os.path.join(root, fname)
             rel = os.path.relpath(full, target_dir)
+            # Local gitignored .env files are expected to hold dev keys;
+            # committed .env files are already flagged by _tracked_env_files.
+            if (fname == ".env" or fname.endswith(".env")) and rel not in tracked_env_set:
+                continue
             try:
                 text = open(full, encoding="utf-8", errors="ignore").read()
             except OSError:
@@ -100,7 +105,7 @@ def run_audit(target_dir, src_rel="src", tests_rel="tests", python=None, run_tes
     tech_stack_exists = os.path.isfile(os.path.join(target_dir, "TECH_STACK.md"))
     env_ignored = _check_gitignore_has_env(target_dir)
     tracked_env = _tracked_env_files(target_dir)
-    secret_hits = _scan_secrets(target_dir)
+    secret_hits = _scan_secrets(target_dir, tracked_env)
 
     tests_green = None
     tests_summary = "skipped"

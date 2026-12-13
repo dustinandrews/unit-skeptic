@@ -178,5 +178,5 @@ Output is a corpus-qualified JSON doc with `"corpus": "deterministic"`, total/de
 ## Dev
 
 ```bash
-.venv/bin/python -m pytest -q -p no:cacheprovider   # 121 tests
+.venv/bin/python -m pytest -q -p no:cacheprovider   # 122 tests
 ```

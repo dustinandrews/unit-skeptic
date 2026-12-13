@@ -115,7 +115,7 @@
 - Self-contained `equiv.real_decide` using stdlib `urllib.request` against OpenRouter Decisions API (no local `triage-engine` path dependency).
 - Reusable skill bundle at `.agents/skills/adversary-review/` (`SKILL.md`, `references/constitution-checklist.md`, `references/test-plan-intake.md`, `templates/review-report.md`, `templates/test-plan-fallback.md`, `scripts/preflight_audit.py`).
 - One-command demo script `./demo.sh` against `guineapig/` and paid review CTA (`dustin@madeforowners.com`) in `README.md`.
-- 121 tests green in `adversary/tests`, 33 tests green in `guineapig/tests`.
+- 122 tests green in `adversary/tests`, 33 tests green in `guineapig/tests`.
 
 ## Process
 - Short-sprint method (`~/projects/.SPRINT_METHOD.md`), 10 gates, specs/ artifacts.
