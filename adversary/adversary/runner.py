@@ -78,7 +78,11 @@ def run_oracle(subject_dir, src_dir, tests_rel="tests", python=None,
                timeout_s=DEFAULT_TIMEOUT_S):
     """Run the subject's pytest suite against a clean src. Return (rc, secs, note)."""
     env = dict(os.environ)
-    env["PYTHONPATH"] = os.path.abspath(src_dir) + os.pathsep + env.get("PYTHONPATH", "")
+    abs_src = os.path.abspath(src_dir)
+    paths = [abs_src, os.path.dirname(abs_src)]
+    if env.get("PYTHONPATH"):
+        paths.append(env["PYTHONPATH"])
+    env["PYTHONPATH"] = os.pathsep.join(paths)
     py = python or sys.executable
     proc, secs = _pytest(
         [py, "-m", "pytest", tests_rel, "-q", "-p",
@@ -193,9 +197,14 @@ def run_mutant(subject_dir, module_rel, mutated_source, src_dir=None,
         shadow_src = scratch
         if src_dir:
             shadow_src = os.path.join(scratch, os.path.relpath(src_dir, subject_dir))
-        env["PYTHONPATH"] = os.pathsep.join([os.path.abspath(scratch),
-                                             os.path.abspath(shadow_src)]) \
-            + os.pathsep + env.get("PYTHONPATH", "")
+        shadow_paths = [os.path.abspath(scratch)]
+        for candidate in (os.path.dirname(os.path.abspath(shadow_src)),
+                          os.path.abspath(shadow_src)):
+            if candidate not in shadow_paths:
+                shadow_paths.append(candidate)
+        if env.get("PYTHONPATH"):
+            shadow_paths.append(env["PYTHONPATH"])
+        env["PYTHONPATH"] = os.pathsep.join(shadow_paths)
         env["PYTHONDONTWRITEBYTECODE"] = "1"
         py = python or sys.executable
         # Run pytest inside the scratch tree so rootdir inference + the

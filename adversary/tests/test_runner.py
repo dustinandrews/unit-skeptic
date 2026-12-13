@@ -340,3 +340,31 @@ def test_junit_nodeid_reconstruction():
     # test_killed (<failure/>) and test_errored (<error/>) are included.
     assert ids == ["tests.test_pricing::test_killed",
                    "tests.test_pricing::test_errored"]
+
+
+def test_mutant_shadows_nested_package_src_rel(tmp_path, monkeypatch):
+    """When --src-rel points directly at a nested package (sub/pkg), PYTHONPATH
+    must include its parent (scratch/sub) so `import pkg.mod` resolves to the
+    mutated scratch copy rather than a real/editable fallback on sys.path."""
+    subj = tmp_path / "subj"
+    pkg = subj / "sub" / "pkg"
+    tests = subj / "tests"
+    pkg.mkdir(parents=True)
+    tests.mkdir()
+    (pkg / "__init__.py").write_text("")
+    (pkg / "mod.py").write_text("def val():\n    return 1\n")
+    (tests / "test_mod.py").write_text(
+        "from pkg.mod import val\n"
+        "def test_val():\n"
+        "    assert val() == 1\n"
+    )
+    # Simulate an editable install / pre-existing package on PYTHONPATH
+    fallback = tmp_path / "fallback"
+    (fallback / "pkg").mkdir(parents=True)
+    (fallback / "pkg" / "__init__.py").write_text("")
+    (fallback / "pkg" / "mod.py").write_text("def val():\n    return 1\n")
+    monkeypatch.setenv("PYTHONPATH", str(fallback))
+
+    mutated = "def val():\n    return 2\n"
+    verdict = runner.run_mutant(str(subj), "mod.py", mutated, src_dir=str(pkg))
+    assert verdict == "killed"
