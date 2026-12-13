@@ -25,7 +25,7 @@ python -m adversary.cli deadtests --subject /path/to/repo --src-rel src --tests-
 Optional flags for non-flat repos or speed.
 - `--python /path/to/venv/bin/python` when the subject has its own virtualenv
 - `--module path/to/file.py` to target one module under `--src-rel`
-- `--max-workers 4` to run mutation sites in parallel
+- `--max-workers 2` to run mutation sites across 2 worker threads (default 1 keeps memory low)
 - `--mutator llm --model openrouter/auto` when `OPENROUTER_API_KEY` is configured for realistic LLM-generated faults ("Andy")
 - `adversary equiv --subject /path/to/repo --survivors survivors.json` to triage escaped faults into `equivalent`, `killable`, or `undecided`
 

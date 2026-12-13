@@ -267,3 +267,33 @@ def test_real_decide_uses_injected_http_post_and_normalizes_answers(monkeypatch)
     assert captured["headers"]["Authorization"] == "Bearer sk-or-test-key"
     assert "sk-or-test-key" not in json.dumps(captured["body"])
     assert out == {"equivalence": {"choice": "different", "confidence": 0.92}}
+
+
+def test_build_blocks_picks_innermost_nested_function_and_statement():
+    nested_fn = (
+        "def outer(n):\n"
+        "    def inner(x):\n"
+        "        return x > 0\n"
+        "    return inner(n)\n"
+    )
+    site_fn = _site("m.py", nested_fn, "x > 0", "x < 0")
+    b_fn = equiv.build_blocks(nested_fn, site_fn)
+    assert b_fn["kind"] == "function"
+    assert b_fn["func_a"].startswith("def inner(x):")
+    assert "def outer" not in b_fn["func_a"]
+
+    nested_stmt = "if True:\n    flag = val > 0\n"
+    site_st = _site("m.py", nested_stmt, "val > 0", "val < 0")
+    b_st = equiv.build_blocks(nested_stmt, site_st)
+    assert b_st["kind"] == "statement"
+    assert b_st["func_a"] == "flag = val > 0"
+    assert b_st["func_b"] == "flag = val < 0"
+
+
+def test_answer_ignores_non_dict_values_containing_choice():
+    ans = equiv._answer({
+        "note": "choice text",
+        "empty": {},
+        "equivalence": {"choice": "equivalent", "confidence": 0.91},
+    })
+    assert ans == {"choice": "equivalent", "confidence": 0.91}

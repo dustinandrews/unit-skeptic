@@ -116,3 +116,39 @@ def test_max_workers_default_and_one_are_serial():
     r_default = scorer.run_loop("d", "s", sites, mut, src, run_mutant_impl=impl)
     r_one = scorer.run_loop("d", "s", sites, mut, src, run_mutant_impl=impl, max_workers=1)
     assert [r["verdict"] for r in r_default] == [r["verdict"] for r in r_one]
+
+
+def test_run_loop_defaults_module_rel_and_missing_site_module_path():
+    """When module_rel is None and site lacks 'module', fallback names are exact."""
+    mut = DeterministicMutator()
+    site_no_mod = [{"start": 21, "end": 26, "text": "n > 0", "kind": "Compare"}]
+    seen_module_rels = []
+
+    def capture(_d, mr, _ms):
+        seen_module_rels.append(mr)
+        return "killed"
+
+    records = scorer.run_loop("d", "s", site_no_mod, mut, _tiny_source(),
+                              module_rel=None, run_mutant_impl=capture)
+    assert seen_module_rels and all(mr == "<module>" for mr in seen_module_rels)
+    assert records and all(r["path"] == "<string>" for r in records)
+
+
+def test_max_workers_threading_boundary():
+    """max_workers=1 and len(sites)==1 run on main thread; max_workers>1 with >1 sites uses worker threads."""
+    import threading
+    mut = DeterministicMutator()
+    main_id = threading.get_ident()
+
+    def thread_ids(sites, max_workers):
+        seen = []
+        def rec(*a, **k):
+            seen.append(threading.get_ident())
+            return "killed"
+        scorer.run_loop("d", "s", sites, mut, _multi_site_source(),
+                        run_mutant_impl=rec, max_workers=max_workers)
+        return seen
+
+    assert all(tid == main_id for tid in thread_ids(_multi_sites(), 1))
+    assert all(tid == main_id for tid in thread_ids(_multi_sites()[:1], 2))
+    assert any(tid != main_id for tid in thread_ids(_multi_sites(), 2))

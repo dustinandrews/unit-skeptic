@@ -97,7 +97,7 @@ python -m adversary.cli score --subject /path/to/subject \
     --src-rel src/email_router \
     --tests-rel src/tests \
     --python /path/to/venv/bin/python \
-    --max-workers 4 \
+    --max-workers 2 \
     --out survivors.json
 ```
 
@@ -178,5 +178,5 @@ Output is a corpus-qualified JSON doc with `"corpus": "deterministic"`, total/de
 ## Dev
 
 ```bash
-.venv/bin/python -m pytest -q -p no:cacheprovider   # 123 tests
+.venv/bin/python -m pytest -q -p no:cacheprovider   # 129 tests
 ```

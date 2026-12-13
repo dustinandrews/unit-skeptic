@@ -40,7 +40,7 @@ Core subcommands.
 adversary score --subject /path/to/repo --src-rel src --tests-rel tests
 ```
 
-Useful flags include `--python /path/to/venv/bin/python` for external virtualenvs, `--module pkg/mod.py` to score one file, `--max-workers 4` for parallel runs, `--out path.json`, and `--mutator llm --model openrouter/auto` when `OPENROUTER_API_KEY` is set.
+Useful flags include `--python /path/to/venv/bin/python` for external virtualenvs, `--module pkg/mod.py` to score one file, `--max-workers 2` for parallel runs, `--out path.json`, and `--mutator llm --model openrouter/auto` when `OPENROUTER_API_KEY` is set.
 
 2. Flag tests that catch nothing
 

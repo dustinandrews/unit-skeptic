@@ -133,4 +133,4 @@ Sprint 10 candidates (parked, none active):
 - Self-contained `equiv.real_decide` via stdlib `urllib.request` (no hardcoded `triage-engine` path).
 - Reusable agent skill at `.agents/skills/adversary-review/` integrating `constitution.md`, `TestPlanInstructions.md` 1-question-at-a-time intake, and `preflight_audit.py`.
 - Public demo `./demo.sh` against `guineapig/` and `dustin@madeforowners.com` paid review CTA in root `README.md`.
-- Verified with 123 passing tests in `adversary/tests` and 33 passing tests in `guineapig/tests`.
+- Verified with 129 passing tests in `adversary/tests` and 33 passing tests in `guineapig/tests`.
